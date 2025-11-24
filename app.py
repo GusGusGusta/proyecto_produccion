@@ -2,20 +2,33 @@ import os
 from datetime import datetime, date, timedelta
 from bson import ObjectId
 from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file
-from flask_pymongo import PyMongo
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 from io import BytesIO
-import pandas as pd
+from pymongo import MongoClient
 
 load_dotenv()
 
-app = Flask(__name__)
-app.config['MONGO_URI'] = os.getenv('MONGO_URI', 'mongodb://localhost:27017/produccion_db')
-app.secret_key = os.getenv('SECRET_KEY', 'dev_secret_key')
+app = Flask(__name__, static_folder='static')
+app.secret_key = os.getenv("SECRET_KEY") or os.urandom(24)
+app.config.update(
+    SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "1") in ("1", "true", "True"),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE=os.getenv("SESSION_COOKIE_SAMESITE", "Lax")
+)
 
-mongo = PyMongo(app)
-db = mongo.db
+MONGO_URI = os.getenv("MONGO_URI")
+DB_OK = False
+client = None
+db = None
+try:
+    if MONGO_URI:
+        client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
+        client.admin.command("ping")
+        db = client["miBase"]
+        DB_OK = True
+except Exception:
+    DB_OK = False
 
 
 # ============================================================
@@ -45,6 +58,8 @@ def login_required(role=None):
 
 def seed_admin():
     """Crea un usuario admin por defecto."""
+    if not DB_OK:
+        return
     if not db.usuarios.find_one({'usuario': 'admin'}):
         db.usuarios.insert_one({
             'usuario': 'admin',
@@ -412,6 +427,7 @@ def informe_horarios():
 @app.route('/admin/informes/horarios/export', methods=['POST'])
 @login_required('administrador')
 def exportar_horarios_excel():
+    import pandas as pd
     operador_sel = request.form.get('operador')
     filtro = {}
     if operador_sel and operador_sel != 'todos':
@@ -525,6 +541,7 @@ def informe_piezas_rematadas():
 @app.route('/admin/informes/piezas_rematadas/export', methods=['POST'])
 @login_required('administrador')
 def exportar_piezas_rematadas_excel():
+    import pandas as pd
     # Leemos filtros desde el form (cuidando 'None')
     fecha_inicio = (request.form.get("fecha_inicio") or "").strip()
     fecha_fin = (request.form.get("fecha_fin") or "").strip()
@@ -703,6 +720,7 @@ def informe_piezas_pendientes_remate():
 @app.route('/admin/informes/piezas/pendientes-remate/export', methods=['POST'])
 @login_required('administrador')
 def exportar_piezas_pendientes_remate_excel():
+    import pandas as pd
     # Base: solo registros en modo "armador"
     filtro_base = {"modo": "armador"}
 
@@ -875,6 +893,7 @@ def informe_operadores():
 @app.route('/admin/informes/operadores/export', methods=['POST'])
 @login_required('administrador')
 def exportar_operadores_excel():
+    import pandas as pd
     operador_sel = request.form.get("operador")
     fecha_inicio = request.form.get("fecha_inicio")
     fecha_fin = request.form.get("fecha_fin")
@@ -1282,6 +1301,7 @@ def informe_piezas_operador():
 @app.route('/admin/informes/valor-operador/export', methods=['POST'])
 @login_required('administrador')
 def exportar_valor_operador_excel():
+    import pandas as pd
 
     operador_sel = request.form.get("operador")
     fecha_inicio = request.form.get("fecha_inicio")
